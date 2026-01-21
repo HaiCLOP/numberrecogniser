@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Digit Recognizer</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- CSS VARIABLES --- */
+        :root {
+            --bg-color: #0a0a0f;
+            --card-bg: linear-gradient(145deg, #12121a 0%, #0d0d14 100%);
+            --card-border: rgba(100, 150, 255, 0.1);
+            --text-main: #e8e8f0;
+            --text-sub: #6b6b80;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.4);
+            --success: #10b981;
+            --scan-color: rgba(99, 102, 241, 0.3);
+            --scan-line: #6366f1;
+            --border-radius: 20px;
+            --glass: rgba(255, 255, 255, 0.03);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-color);
+            background-image: 
+                radial-gradient(ellipse at 50% 0%, rgba(99, 102, 241, 0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 80%, rgba(16, 185, 129, 0.05) 0%, transparent 40%);
+            color: var(--text-main);
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1100px;
+        }
+
+        /* --- HEADER --- */
+        header {
+            text-align: center;
+            margin-bottom: 50px;
+        }
+
+        header h1 {
+            font-weight: 800;
+            font-size: 2.8rem;
+            margin: 0;
+            letter-spacing: -0.04em;
+            background: linear-gradient(135deg, #fff 0%, #6366f1 50%, #10b981 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        header p {
+            color: var(--text-sub);
+            margin-top: 12px;
+            font-size: 1rem;
+            letter-spacing: 0.02em;
+        }
+
+        .badge {
+            display: inline-block;
+            background: rgba(99, 102, 241, 0.15);
+            color: var(--accent);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin-top: 15px;
+            border: 1px solid rgba(99, 102, 241, 0.2);
+        }
+
+        /* --- WORKSPACE GRID --- */
+        .workspace {
+            display: grid;
+            grid-template-columns: 340px 1fr 340px;
+            gap: 25px;
+            align-items: start;
+        }
+
+        @media (max-width: 1100px) {
+            .workspace { 
+                grid-template-columns: 1fr; 
+                max-width: 400px;
+                margin: 0 auto;
+            }
+        }
+
+        /* --- CARDS --- */
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            padding: 28px;
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.5), transparent);
+        }
+
+        .card-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--text-sub);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-label::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            background: var(--accent);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        /* --- DRAWING CANVAS --- */
+        .canvas-container {
+            position: relative;
+            width: 280px;
+            height: 280px;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #000;
+            box-shadow: 
+                0 0 0 1px rgba(99, 102, 241, 0.2),
+                0 20px 50px -20px rgba(0, 0, 0, 0.5),
+                inset 0 0 60px rgba(99, 102, 241, 0.03);
+            margin-bottom: 24px;
+        }
+
+        canvas { 
+            display: block; 
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        /* SCAN OVERLAY */
+        .scan-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 0%;
+            background: linear-gradient(to bottom, 
+                transparent 0%, 
+                rgba(99, 102, 241, 0.1) 80%, 
+                var(--scan-line) 100%);
+            border-bottom: 2px solid var(--accent);
+            box-shadow: 0 0 20px var(--accent-glow);
+            pointer-events: none;
+            opacity: 0;
+            z-index: 10;
+        }
+
+        /* Grid Effect */
+        .grid-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                linear-gradient(rgba(99, 102, 241, 0.08) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(99, 102, 241, 0.08) 1px, transparent 1px);
+            background-size: 10px 10px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        /* Scanning Animation */
+        .scanning .scan-overlay {
+            animation: scanMove 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+
+        .scanning .grid-overlay {
+            opacity: 1;
+        }
+
+        @keyframes scanMove {
+            0% { height: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { height: 100%; opacity: 0; }
+        }
+
+        /* --- CONTROLS --- */
+        .controls { 
+            display: flex; 
+            gap: 12px; 
+            width: 100%; 
+        }
+
+        .btn {
+            flex: 1;
+            padding: 14px 20px;
+            border: none;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn.primary {
+            background: linear-gradient(135deg, var(--accent) 0%, #4f46e5 100%);
+            color: white;
+            box-shadow: 0 4px 15px var(--accent-glow);
+        }
+
+        .btn.primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px var(--accent-glow);
+        }
+
+        .btn.primary:active {
+            transform: translateY(0);
+        }
+
+        .btn.primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn.secondary {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-main);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .btn.secondary:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        /* --- PIPELINE --- */
+        .pipeline-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 10px 0;
+            align-items: center;
+            width: 100%;
+        }
+
+        .pipeline-step {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 14px;
+            padding: 16px 18px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            opacity: 0.4;
+            transform: translateX(-5px);
+        }
+
+        .pipeline-step.active {
+            opacity: 1;
+            transform: translateX(0);
+            background: rgba(99, 102, 241, 0.08);
+            border-color: rgba(99, 102, 241, 0.3);
+            box-shadow: 0 0 30px rgba(99, 102, 241, 0.1);
+        }
+
+        .pipeline-step.completed {
+            opacity: 0.7;
+            transform: translateX(0);
+        }
+
+        .pipeline-step.completed .step-icon {
+            background: var(--success);
+        }
+
+        .step-icon {
+            width: 36px;
+            height: 36px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--text-sub);
+            flex-shrink: 0;
+            transition: all 0.3s ease;
+        }
+
+        .pipeline-step.active .step-icon {
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        .step-info h4 { 
+            margin: 0; 
+            font-size: 0.9rem; 
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .step-info p { 
+            margin: 3px 0 0; 
+            font-size: 0.75rem; 
+            color: var(--text-sub); 
+        }
+
+        /* Connector Lines */
+        .pipeline-connector {
+            width: 2px;
+            height: 20px;
+            background: linear-gradient(to bottom, rgba(99, 102, 241, 0.3), transparent);
+            margin-left: 17px;
+            opacity: 0.5;
+        }
+
+        /* --- OUTPUT SECTION --- */
+        .prediction-box { 
+            text-align: center; 
+            margin-bottom: 30px; 
+            opacity: 0.3; 
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: scale(0.95);
+        }
+
+        .prediction-box.revealed { 
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        .prediction-label {
+            font-size: 0.65rem;
+            color: var(--text-sub);
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+
+        #predictionResult { 
+            font-size: 8rem; 
+            font-weight: 800; 
+            line-height: 1; 
+            letter-spacing: -6px;
+            background: linear-gradient(180deg, #fff 0%, var(--accent) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 0 60px var(--accent-glow);
+        }
+
+        .confidence-bar {
+            margin-top: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        .prediction-box.revealed .confidence-bar {
+            opacity: 1;
+        }
+
+        .confidence-bar span {
+            font-size: 0.75rem;
+            color: var(--text-sub);
+        }
+
+        .confidence-value {
+            color: var(--success) !important;
+            font-weight: 700;
+        }
+
+        /* --- VISION GRID --- */
+        .vision-section {
+            width: 100%;
+            text-align: left;
+        }
+
+        .vision-header {
+            font-size: 0.65rem;
+            color: var(--text-sub);
+            margin-bottom: 15px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .vision-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .vision-grid.revealed { 
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .vision-grid img { 
+            width: 100%; 
+            aspect-ratio: 1;
+            object-fit: cover;
+            border-radius: 8px; 
+            background: rgba(99, 102, 241, 0.1);
+            border: 1px solid rgba(99, 102, 241, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .vision-grid img:hover {
+            transform: scale(1.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 20px var(--accent-glow);
+            z-index: 10;
+        }
+
+        /* --- PROBABILITY BARS --- */
+        .prob-container {
+            width: 100%;
+            margin-top: 20px;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .prob-container.revealed {
+            opacity: 1;
+        }
+
+        .prob-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .prob-label {
+            width: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-sub);
+            text-align: right;
+        }
+
+        .prob-track {
+            flex: 1;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .prob-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), var(--success));
+            border-radius: 3px;
+            width: 0%;
+            transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .prob-fill.highlight {
+            background: linear-gradient(90deg, #10b981, #34d399);
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.5);
+        }
+
+        .prob-value {
+            width: 45px;
+            font-size: 0.7rem;
+            color: var(--text-sub);
+            text-align: right;
+        }
+
+        /* --- FOOTER --- */
+        .footer {
+            text-align: center;
+            margin-top: 50px;
+            color: var(--text-sub);
+            font-size: 0.75rem;
+        }
+
+        .footer a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Neural Recognizer</h1>
+            <p>Real-time Convolutional Neural Network Visualization</p>
+            <span class="badge">⚡ PyTorch CNN Engine</span>
+        </header>
+
+        <div class="workspace">
+            
+            <!-- INPUT CARD -->
+            <div class="card">
+                <div class="card-label">Sensor Input</div>
+                <div class="canvas-container" id="canvasContainer">
+                    <canvas id="drawingCanvas" width="280" height="280"></canvas>
+                    <div class="grid-overlay"></div>
+                    <div class="scan-overlay"></div>
+                </div>
+                <div class="controls">
+                    <button id="clearBtn" class="btn secondary">Clear</button>
+                    <button id="predictBtn" class="btn primary">Analyze</button>
+                </div>
+            </div>
+
+            <!-- PIPELINE VISUALIZATION -->
+            <div class="pipeline-container">
+                <div class="pipeline-step" id="step1">
+                    <div class="step-icon">01</div>
+                    <div class="step-info">
+                        <h4>Preprocessing</h4>
+                        <p>Converting to 28×28 normalized tensor</p>
+                    </div>
+                </div>
+                <div class="pipeline-connector"></div>
+                <div class="pipeline-step" id="step2">
+                    <div class="step-icon">02</div>
+                    <div class="step-info">
+                        <h4>Convolution</h4>
+                        <p>Applying 32 learnable filters</p>
+                    </div>
+                </div>
+                <div class="pipeline-connector"></div>
+                <div class="pipeline-step" id="step3">
+                    <div class="step-icon">03</div>
+                    <div class="step-info">
+                        <h4>Feature Extraction</h4>
+                        <p>ReLU activation & max pooling</p>
+                    </div>
+                </div>
+                <div class="pipeline-connector"></div>
+                <div class="pipeline-step" id="step4">
+                    <div class="step-icon">04</div>
+                    <div class="step-info">
+                        <h4>Classification</h4>
+                        <p>Softmax probability distribution</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OUTPUT CARD -->
+            <div class="card">
+                <div class="card-label">Neural Output</div>
+                <div class="prediction-box" id="predBox">
+                    <div class="prediction-label">Identified Digit</div>
+                    <div id="predictionResult">—</div>
+                    <div class="confidence-bar">
+                        <span>Confidence:</span>
+                        <span class="confidence-value" id="confidenceValue">—</span>
+                    </div>
+                </div>
+                
+                <div class="vision-section">
+                    <div class="vision-header">
+                        <span>Internal Layer 1 Activations</span>
+                    </div>
+                    <div class="vision-grid" id="visionGrid"></div>
+                </div>
+
+                <div class="prob-container" id="probContainer">
+                    <!-- Probability bars will be generated by JS -->
+                </div>
+            </div>
+
+        </div>
+
+        <div class="footer">
+            Built with PyTorch & Flask • Convolutional Neural Network Architecture
+        </div>
+    </div>
+
+    <script>
+        // --- DOM ELEMENTS ---
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        const canvasContainer = document.getElementById('canvasContainer');
+        const clearBtn = document.getElementById('clearBtn');
+        const predictBtn = document.getElementById('predictBtn');
+        const resultDisplay = document.getElementById('predictionResult');
+        const visionGrid = document.getElementById('visionGrid');
+        const predBox = document.getElementById('predBox');
+        const confidenceValue = document.getElementById('confidenceValue');
+        const probContainer = document.getElementById('probContainer');
+
+        // --- INITIALIZE PROBABILITY BARS ---
+        for (let i = 0; i < 10; i++) {
+            const row = document.createElement('div');
+            row.className = 'prob-row';
+            row.innerHTML = `
+                <span class="prob-label">${i}</span>
+                <div class="prob-track">
+                    <div class="prob-fill" id="prob-${i}"></div>
+                </div>
+                <span class="prob-value" id="prob-val-${i}">0%</span>
+            `;
+            probContainer.appendChild(row);
+        }
+
+        // --- DRAWING LOGIC ---
+        let isDrawing = false;
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 16;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // Mouse Events
+        canvas.addEventListener('mousedown', startDrawing);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', stopDrawing);
+        canvas.addEventListener('mouseleave', stopDrawing);
+
+        // Touch Events for Mobile
+        canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+        canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+        canvas.addEventListener('touchend', stopDrawing);
+
+        function startDrawing(e) {
+            isDrawing = true;
+            draw(e);
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            ctx.lineTo(x, y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+        }
+
+        function stopDrawing() {
+            isDrawing = false;
+            ctx.beginPath();
+        }
+
+        function handleTouchStart(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousedown', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            startDrawing(mouseEvent);
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousemove', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            draw(mouseEvent);
+        }
+
+        // --- CLEAR LOGIC ---
+        clearBtn.addEventListener('click', () => {
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            resultDisplay.innerText = "—";
+            confidenceValue.innerText = "—";
+            visionGrid.innerHTML = "";
+            predBox.classList.remove('revealed');
+            visionGrid.classList.remove('revealed');
+            probContainer.classList.remove('revealed');
+            
+            // Reset probability bars
+            for (let i = 0; i < 10; i++) {
+                document.getElementById(`prob-${i}`).style.width = '0%';
+                document.getElementById(`prob-${i}`).classList.remove('highlight');
+                document.getElementById(`prob-val-${i}`).innerText = '0%';
+            }
+            
+            // Reset Animation Classes
+            canvasContainer.classList.remove('scanning');
+            ['step1', 'step2', 'step3', 'step4'].forEach(id => {
+                const el = document.getElementById(id);
+                el.classList.remove('active', 'completed');
+            });
+        });
+
+        // --- ANIMATION HELPER ---
+        function sleep(ms) { 
+            return new Promise(resolve => setTimeout(resolve, ms)); 
+        }
+
+        // --- PREDICTION LOGIC ---
+        predictBtn.addEventListener('click', async () => {
+            if (predictBtn.disabled) return;
+            predictBtn.disabled = true;
+            predictBtn.innerText = "Processing...";
+
+            // Reset previous results
+            predBox.classList.remove('revealed');
+            visionGrid.classList.remove('revealed');
+            probContainer.classList.remove('revealed');
+
+            // 1. START SCANNING ANIMATION
+            canvasContainer.classList.remove('scanning');
+            void canvasContainer.offsetWidth; // force reflow
+            canvasContainer.classList.add('scanning');
+
+            // Reset pipeline steps
+            ['step1', 'step2', 'step3', 'step4'].forEach(id => {
+                document.getElementById(id).classList.remove('active', 'completed');
+            });
+
+            // 2. HIGHLIGHT PIPELINE STEPS SEQUENTIALLY
+            
+            // Step 1: Preprocessing
+            document.getElementById('step1').classList.add('active');
+            await sleep(300);
+            
+            // Fetch Data from Python Backend
+            const imageData = canvas.toDataURL('image/png');
+            
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: imageData })
+                });
+                const data = await response.json();
+
+                document.getElementById('step1').classList.remove('active');
+                document.getElementById('step1').classList.add('completed');
+
+                // Step 2: Convolution
+                document.getElementById('step2').classList.add('active');
+                await sleep(350);
+                document.getElementById('step2').classList.remove('active');
+                document.getElementById('step2').classList.add('completed');
+
+                // Step 3: Feature Extraction
+                document.getElementById('step3').classList.add('active');
+                await sleep(350);
+                document.getElementById('step3').classList.remove('active');
+                document.getElementById('step3').classList.add('completed');
+
+                // Step 4: Classification
+                document.getElementById('step4').classList.add('active');
+                await sleep(250);
+                document.getElementById('step4').classList.remove('active');
+                document.getElementById('step4').classList.add('completed');
+
+                // 3. SHOW RESULTS
+                if (data.status === 'success') {
+                    resultDisplay.innerText = data.prediction;
+                    
+                    // Show confidence
+                    const maxProb = Math.max(...data.probabilities);
+                    confidenceValue.innerText = maxProb.toFixed(1) + '%';
+                    
+                    // Update probability bars
+                    for (let i = 0; i < 10; i++) {
+                        const prob = data.probabilities[i];
+                        const fill = document.getElementById(`prob-${i}`);
+                        const val = document.getElementById(`prob-val-${i}`);
+                        
+                        fill.style.width = prob + '%';
+                        val.innerText = prob.toFixed(1) + '%';
+                        
+                        if (i === data.prediction) {
+                            fill.classList.add('highlight');
+                        } else {
+                            fill.classList.remove('highlight');
+                        }
+                    }
+                    
+                    // Show vision grid
+                    visionGrid.innerHTML = "";
+                    data.visualizations.forEach(imgSrc => {
+                        const img = document.createElement('img');
+                        img.src = imgSrc;
+                        img.alt = "Feature Map";
+                        visionGrid.appendChild(img);
+                    });
+
+                    predBox.classList.add('revealed');
+                    visionGrid.classList.add('revealed');
+                    probContainer.classList.add('revealed');
+                } else {
+                    resultDisplay.innerText = "!";
+                    confidenceValue.innerText = "Error";
+                    predBox.classList.add('revealed');
+                }
+                
+            } catch (error) {
+                console.error('Prediction error:', error);
+                resultDisplay.innerText = "!";
+                confidenceValue.innerText = "Network Error";
+                predBox.classList.add('revealed');
+            }
+
+            predictBtn.disabled = false;
+            predictBtn.innerText = "Analyze";
+        });
+    </script>
+</body>
+</html>
+</CodeContent>
+<parameter name="EmptyFile">false
